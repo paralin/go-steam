@@ -27,6 +27,7 @@ var protoSources = []protoSource{
 	{"encrypted_app_ticket.proto", "protocol/protobuf/app_ticket.proto", "protobuf"},
 	{"steammessages_clientserver.proto", "protocol/protobuf/client_server.proto", "protobuf"},
 	{"steammessages_clientserver_2.proto", "protocol/protobuf/client_server_2.proto", "protobuf"},
+	{"steammessages_clientserver_appinfo.proto", "protocol/protobuf/client_server_appinfo.proto", "protobuf"},
 	{"steammessages_clientserver_friends.proto", "protocol/protobuf/client_server_friends.proto", "protobuf"},
 	{"steammessages_clientserver_login.proto", "protocol/protobuf/client_server_login.proto", "protobuf"},
 	{"steammessages_sitelicenseclient.proto", "protocol/protobuf/client_site_license.proto", "protobuf"},

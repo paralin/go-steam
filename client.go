@@ -49,6 +49,8 @@ type Client struct {
 	Trading *Trading
 	// GC dispatches application coordinator traffic.
 	GC *GameCoordinator
+	// Apps reads product info: app and package changes and their details.
+	Apps *Apps
 
 	// events carries protocol observations to the caller.
 	events chan any
@@ -88,6 +90,8 @@ func NewClient() *Client {
 	client.RegisterPacketHandler(client.Trading)
 	client.GC = newGC(client)
 	client.RegisterPacketHandler(client.GC)
+	client.Apps = newApps(client)
+	client.RegisterPacketHandler(client.Apps)
 	return client
 }
 

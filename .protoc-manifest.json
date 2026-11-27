@@ -4,15 +4,17 @@
   "toolVersions": "protoc=embedded,protobuf-go-lite=v0.16.0,starpc=v0.49.21",
   "packages": {
     "github.com/paralin/go-steam/protocol/protobuf": {
-      "hash": "d50297b3a9fce0c7e3fa0938280fdd670b973999d058b73fb10552a4486a3cfa",
+      "hash": "b018988ad7eb3625952542f2dd48b727dc0a16dbbd047a910cacf28c3817ab29",
       "generatedFiles": [
         "protocol/protobuf/app_ticket.pb.go",
         "protocol/protobuf/base.pb.go",
         "protocol/protobuf/client_server.pb.go",
         "protocol/protobuf/client_server_2.pb.go",
+        "protocol/protobuf/client_server_appinfo.pb.go",
         "protocol/protobuf/client_server_friends.pb.go",
         "protocol/protobuf/client_server_login.pb.go",
         "protocol/protobuf/client_server_2.pb.go",
+        "protocol/protobuf/client_server_appinfo.pb.go",
         "protocol/protobuf/client_server_friends.pb.go",
         "protocol/protobuf/client_server_login.pb.go",
         "protocol/protobuf/client_site_license.pb.go",
@@ -24,6 +26,7 @@
         "protocol/protobuf/base.proto",
         "protocol/protobuf/client_server.proto",
         "protocol/protobuf/client_server_2.proto",
+        "protocol/protobuf/client_server_appinfo.proto",
         "protocol/protobuf/client_server_friends.proto",
         "protocol/protobuf/client_server_login.proto",
         "protocol/protobuf/client_site_license.proto",

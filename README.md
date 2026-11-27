@@ -19,7 +19,8 @@ Use the Go version declared in [go.mod](./go.mod).
 
 | Package | Purpose |
 | --- | --- |
-| [`steam`](https://pkg.go.dev/github.com/paralin/go-steam) | Steam connections, authentication, friends, chat, presence, and GC transport |
+| [`steam`](https://pkg.go.dev/github.com/paralin/go-steam) | Steam connections, authentication, friends, chat, presence, product info (PICS), and GC transport |
+| [`keyvalues`](./keyvalues) | Valve's text KeyValues format, as in product info and app manifests |
 | [`gsbot`](./gsbot) | Bot lifecycle helpers and an [example bot](./gsbot/gsbot) |
 | [`web`](./web) | Context-aware Steam Web API client, profiles, applications, inventories, schemas, and trade offers |
 | [`web/dota`](./web/dota) | Dota match history and match details over HTTP |
