@@ -202,6 +202,26 @@ func (c *Client) ConnectToBindContext(ctx context.Context, addr *netutil.PortAdd
 	return c.connectToBind(ctx, setupCtx, addr, local)
 }
 
+// ConnectToWebSocket connects to an explicit Steam CM WebSocket endpoint,
+// reporting failure on Events.
+func (c *Client) ConnectToWebSocket(endpoint string) {
+	if err := c.ConnectToWebSocketContext(context.Background(), endpoint); err != nil {
+		c.Emit(FatalErrorEvent(err))
+	}
+}
+
+// ConnectToWebSocketContext connects to an explicit Steam CM WebSocket endpoint
+// for the supplied lifetime.
+func (c *Client) ConnectToWebSocketContext(ctx context.Context, endpoint string) error {
+	timeout := c.ConnectionTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	setupCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return c.connectToWebSocket(ctx, setupCtx, endpoint)
+}
+
 // connectToBind releases the previous transport before installing a new session.
 func (c *Client) connectToBind(ctx, setupCtx context.Context, addr *netutil.PortAddr, local *net.TCPAddr) error {
 	// Wait for all old packet handlers before replacing their transport identity.
@@ -214,6 +234,42 @@ func (c *Client) connectToBind(ctx, setupCtx context.Context, addr *netutil.Port
 		return err
 	}
 
+	c.startSession(ctx, conn)
+	return nil
+}
+
+// connectToWebSocket releases the previous transport before installing a new
+// WebSocket session.
+func (c *Client) connectToWebSocket(ctx, setupCtx context.Context, endpoint string) error {
+	// Wait for all old packet handlers before replacing their transport identity.
+	c.Disconnect()
+	if err := c.Wait(setupCtx); err != nil {
+		return err
+	}
+	conn, err := dialWebSocketContext(setupCtx, endpoint)
+	if err != nil {
+		return err
+	}
+
+	c.startWebSocketSession(ctx, conn)
+	return nil
+}
+
+// startWebSocketSession installs a WebSocket session and performs the CM greeting.
+func (c *Client) startWebSocketSession(ctx context.Context, conn connection) {
+	c.startSession(ctx, conn)
+
+	// WebSocket CM connections are ready after the handshake and do not perform
+	// the TCP channel encryption handshake.
+	protocolVersion := uint32(MsgClientLogon_CurrentProtocol)
+	c.Write(NewClientMsgProtobuf(EMsg_ClientHello, &CMsgClientHello{
+		ProtocolVersion: &protocolVersion,
+	}))
+	c.Emit(&ConnectedEvent{})
+}
+
+// startSession binds reader, writer and heartbeat work to this socket's cancellation.
+func (c *Client) startSession(ctx context.Context, conn connection) {
 	// Bind reader, writer and heartbeat work to this socket's cancellation.
 	runCtx, cancel := context.WithCancel(ctx)
 	session := &clientSession{ctx: runCtx, cancel: cancel, conn: conn,
@@ -225,7 +281,6 @@ func (c *Client) connectToBind(ctx, setupCtx context.Context, addr *netutil.Port
 	context.AfterFunc(runCtx, func() { c.disconnectSession(session) })
 	go c.readLoop(session)
 	go c.writeLoop(session)
-	return nil
 }
 
 // Disconnect cancels the current transport and unblocks queued writers.
