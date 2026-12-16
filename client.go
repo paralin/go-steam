@@ -147,6 +147,8 @@ func (c *Client) Connected() bool {
 }
 
 // Connect connects through Steam's directory, reporting failure on Events.
+// It prefers a WebSocket CM and then returns nil, since a WebSocket endpoint has no
+// TCP address; it returns the TCP address only when it falls back to a TCP CM.
 func (c *Client) Connect() *netutil.PortAddr {
 	server, err := c.ConnectContext(context.Background())
 	if err != nil {
@@ -158,6 +160,11 @@ func (c *Client) Connect() *netutil.PortAddr {
 // ConnectContext connects through Steam's directory within the supplied lifetime.
 // Cancellation closes the socket. The caller must continuously consume Events.
 // Connect calls on one Client must be serialized by the caller.
+//
+// Steam no longer completes logons on TCP CMs (they answer ClientLogon with
+// EResult_ServiceUnavailable), so a WebSocket CM from GetCMListForConnect is used
+// whenever that list is available, and the returned address is nil. TCP is only a
+// fallback for when the WebSocket directory cannot be reached.
 func (c *Client) ConnectContext(ctx context.Context) (*netutil.PortAddr, error) {
 	// Bound discovery and dialing without shortening the established connection.
 	timeout := c.ConnectionTimeout
@@ -166,6 +173,12 @@ func (c *Client) ConnectContext(ctx context.Context) (*netutil.PortAddr, error) 
 	}
 	setupCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if !steamDirectoryCache.HasFreshWebSocketCMs() {
+		_ = steamDirectoryCache.InitializeWebSocketContext(setupCtx)
+	}
+	if endpoint := steamDirectoryCache.GetRandomWebSocketCM(); endpoint != "" {
+		return nil, c.connectWebSocket(ctx, setupCtx, endpoint)
+	}
 	var server *netutil.PortAddr
 	if !steamDirectoryCache.IsInitialized() {
 		_ = steamDirectoryCache.InitializeContext(setupCtx)
@@ -213,8 +226,48 @@ func (c *Client) connectToBind(ctx, setupCtx context.Context, addr *netutil.Port
 	if err != nil {
 		return err
 	}
+	// TCP reports ConnectedEvent once the channel encryption handshake completes.
+	c.startSession(ctx, conn, false)
+	return nil
+}
 
-	// Bind reader, writer and heartbeat work to this socket's cancellation.
+// ConnectWebSocket connects to an explicit WebSocket CM "host:port", reporting failure on Events.
+func (c *Client) ConnectWebSocket(endpoint string) {
+	if err := c.ConnectWebSocketContext(context.Background(), endpoint); err != nil {
+		c.Emit(FatalErrorEvent(err))
+	}
+}
+
+// ConnectWebSocketContext connects to an explicit WebSocket CM "host:port" for the supplied lifetime.
+// ConnectedEvent is emitted as soon as the socket opens: TLS replaces channel encryption.
+func (c *Client) ConnectWebSocketContext(ctx context.Context, endpoint string) error {
+	timeout := c.ConnectionTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	setupCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return c.connectWebSocket(ctx, setupCtx, endpoint)
+}
+
+// connectWebSocket releases the previous transport before installing a WebSocket session.
+func (c *Client) connectWebSocket(ctx, setupCtx context.Context, endpoint string) error {
+	// Wait for all old packet handlers before replacing their transport identity.
+	c.Disconnect()
+	if err := c.Wait(setupCtx); err != nil {
+		return err
+	}
+	conn, err := dialWebSocketContext(setupCtx, endpoint)
+	if err != nil {
+		return err
+	}
+	c.startSession(ctx, conn, true)
+	return nil
+}
+
+// startSession binds reader, writer and heartbeat work to one socket's cancellation.
+// When connected is set, ConnectedEvent is emitted before any packet from the socket.
+func (c *Client) startSession(ctx context.Context, conn connection, connected bool) {
 	runCtx, cancel := context.WithCancel(ctx)
 	session := &clientSession{ctx: runCtx, cancel: cancel, conn: conn,
 		writes: make(chan IMsg, 5), heartbeat: make(chan time.Duration, 1),
@@ -223,9 +276,11 @@ func (c *Client) connectToBind(ctx, setupCtx context.Context, addr *netutil.Port
 	c.session = session
 	c.mutex.Unlock()
 	context.AfterFunc(runCtx, func() { c.disconnectSession(session) })
+	if connected {
+		c.Emit(&ConnectedEvent{})
+	}
 	go c.readLoop(session)
 	go c.writeLoop(session)
-	return nil
 }
 
 // Disconnect cancels the current transport and unblocks queued writers.
