@@ -7,7 +7,39 @@ import (
 	"github.com/paralin/go-steam/netutil"
 )
 
-// CMServers contains a list of worldwide servers.
+// CMWebSockets lists worldwide WebSocket CMs, as host:port, for Connect to
+// use before any directory fetch succeeds.
+//
+// Regenerate with:
+// curl -fsSL "https://api.steampowered.com/ISteamDirectory/GetCMListForConnect/v1/?cellid=<cell>" | jq -r '.response.serverlist[].endpoint'
+var CMWebSockets = []string{
+	"cmp1-sea1.steamserver.net:443",
+	"cmp2-sea1.steamserver.net:443",
+	"cmp1-lax1.steamserver.net:443",
+	"cmp2-lax1.steamserver.net:443",
+	"cmp1-ord1.steamserver.net:443",
+	"cmp2-ord1.steamserver.net:443",
+	"cmp1-iad1.steamserver.net:443",
+	"cmp2-iad1.steamserver.net:443",
+	"cmp1-atl3.steamserver.net:443",
+	"cmp2-atl3.steamserver.net:443",
+	"cmp1-dfw2.steamserver.net:443",
+	"cmp2-dfw2.steamserver.net:443",
+	"cmp1-ams1.steamserver.net:443",
+	"cmp1-fra1.steamserver.net:443",
+	"cmp2-fra1.steamserver.net:443",
+	"cmp1-fra2.steamserver.net:443",
+	"cmp2-fra2.steamserver.net:443",
+	"cmp2-sto2.steamserver.net:443",
+	"cmp1-gru1.steamserver.net:443",
+	"cmp2-gru1.steamserver.net:443",
+	"cmp1-hkg1.steamserver.net:443",
+	"cmp2-sgp1.steamserver.net:443",
+	"cmp1-tyo3.steamserver.net:443",
+}
+
+// CMServers contains a list of worldwide TCP servers for ConnectTo. Steam
+// no longer completes a logon on a TCP CM; Connect uses CMWebSockets.
 //
 // Regenerate with:
 // curl -fsSL "https://api.steampowered.com/ISteamDirectory/GetCMList/v1/?cellId=0" | jq -r '.response.serverlist[]'
@@ -97,8 +129,8 @@ var CMServers = []string{
 
 // GetRandomCM returns a random server from a built-in IP list.
 //
-// Prefer Client.Connect(), which uses IPs from the Steam Directory,
-// which is always more up-to-date.
+// Steam no longer completes a logon on a TCP CM; prefer Client.Connect(),
+// which uses WebSocket CMs from the Steam Directory.
 func GetRandomCM() *netutil.PortAddr {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 	addr := netutil.ParsePortAddr(CMServers[rng.Int31n(int32(len(CMServers)))])

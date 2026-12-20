@@ -39,7 +39,7 @@ func TestSteamDirectoryInitializeReturnsHTTPStatusBeforeJSONDecode(t *testing.T)
 func TestSteamDirectoryInitializeDrainsSuccessfulResponseBody(t *testing.T) {
 	oldTransport := http.DefaultTransport
 	body := &trackingReadCloser{
-		r:        strings.NewReader(`{"response":{"serverlist":["127.0.0.1:27017"],"result":1}}` + strings.Repeat(" ", 4096)),
+		r:        strings.NewReader(directoryBody("cmp1-sea1.steamserver.net:443") + strings.Repeat(" ", 4096)),
 		maxChunk: 1,
 	}
 	http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -71,24 +71,56 @@ func TestSteamDirectoryPickFollowsRetiredServers(t *testing.T) {
 	defer func() { http.DefaultTransport = oldTransport }()
 	serve := func(status int, server string) {
 		http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
-			body := `{"response":{"serverlist":["` + server + `"],"result":1}}`
+			body := directoryBody(server)
 			return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 		})
 	}
 
 	dir := new(steamDirectory)
-	serve(http.StatusOK, "10.0.0.1:27017")
-	if got := dir.pick(context.Background()).String(); got != "10.0.0.1:27017" {
+	serve(http.StatusOK, "cmp1-sea1.steamserver.net:443")
+	if got := dir.pick(context.Background()); got != "cmp1-sea1.steamserver.net:443" {
 		t.Fatalf("first pick = %s", got)
 	}
-	serve(http.StatusOK, "10.0.0.2:27017")
-	if got := dir.pick(context.Background()).String(); got != "10.0.0.2:27017" {
+	serve(http.StatusOK, "cmp2-sea1.steamserver.net:443")
+	if got := dir.pick(context.Background()); got != "cmp2-sea1.steamserver.net:443" {
 		t.Fatalf("pick after the directory changed = %s", got)
 	}
-	serve(http.StatusBadGateway, "10.0.0.3:27017")
-	if got := dir.pick(context.Background()).String(); got != "10.0.0.2:27017" {
+	serve(http.StatusBadGateway, "cmp3-sea1.steamserver.net:443")
+	if got := dir.pick(context.Background()); got != "cmp2-sea1.steamserver.net:443" {
 		t.Fatalf("pick after a failed refresh = %s", got)
 	}
+}
+
+// TestSteamDirectoryKeepsOnlyWebSockets checks that TCP entries never reach
+// pick, since Steam refuses logons on TCP CMs.
+func TestSteamDirectoryKeepsOnlyWebSockets(t *testing.T) {
+	oldTransport := http.DefaultTransport
+	defer func() { http.DefaultTransport = oldTransport }()
+	body := `{"response":{"serverlist":[` +
+		`{"endpoint":"162.254.193.6:27017","type":"netfilter"},` +
+		`{"endpoint":"cmp1-ord1.steamserver.net:443","type":"websockets"},` +
+		`{"endpoint":"cmp1-ord1.steamserver.net:443","type":"websockets"}` +
+		`],"success":true,"message":""}}`
+	http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+
+	dir := new(steamDirectory)
+	if err := dir.Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	if len(dir.endpoints) != 1 || dir.endpoints[0] != "cmp1-ord1.steamserver.net:443" {
+		t.Fatalf("endpoints = %v", dir.endpoints)
+	}
+}
+
+// directoryBody renders a GetCMListForConnect response listing WebSocket CMs.
+func directoryBody(endpoints ...string) string {
+	var entries []string
+	for _, endpoint := range endpoints {
+		entries = append(entries, `{"endpoint":"`+endpoint+`","type":"websockets","realm":"steamglobal"}`)
+	}
+	return `{"response":{"serverlist":[` + strings.Join(entries, ",") + `],"success":true,"message":""}}`
 }
 
 type trackingReadCloser struct {

@@ -146,19 +146,22 @@ func (c *Client) Connected() bool {
 	return c.session != nil && c.session.ctx.Err() == nil
 }
 
-// Connect connects through Steam's directory, reporting failure on Events.
-func (c *Client) Connect() *netutil.PortAddr {
-	server, err := c.ConnectContext(context.Background())
+// Connect connects to a WebSocket CM from Steam's directory, reporting
+// failure on Events. It returns the chosen endpoint as host:port.
+func (c *Client) Connect() string {
+	endpoint, err := c.ConnectContext(context.Background())
 	if err != nil {
 		c.Emit(FatalErrorEvent(err))
 	}
-	return server
+	return endpoint
 }
 
-// ConnectContext connects through Steam's directory within the supplied lifetime.
-// Cancellation closes the socket. The caller must continuously consume Events.
-// Connect calls on one Client must be serialized by the caller.
-func (c *Client) ConnectContext(ctx context.Context) (*netutil.PortAddr, error) {
+// ConnectContext connects to a WebSocket CM from Steam's directory within the
+// supplied lifetime and returns the chosen endpoint as host:port. Cancellation
+// closes the socket. The caller must continuously consume Events. Connect calls
+// on one Client must be serialized by the caller. Each call costs one directory
+// request and one TLS WebSocket handshake.
+func (c *Client) ConnectContext(ctx context.Context) (string, error) {
 	// Bound discovery and dialing without shortening the established connection.
 	timeout := c.ConnectionTimeout
 	if timeout <= 0 {
@@ -166,11 +169,16 @@ func (c *Client) ConnectContext(ctx context.Context) (*netutil.PortAddr, error) 
 	}
 	setupCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	server := steamDirectoryCache.pick(setupCtx)
-	if err := c.connectToBind(ctx, setupCtx, server, nil); err != nil {
-		return server, err
-	}
-	return server, nil
+	endpoint := steamDirectoryCache.pick(setupCtx)
+	return endpoint, c.connectWebSocket(ctx, setupCtx, webSocketURL(endpoint))
+}
+
+// connectWebSocket opens a WebSocket session. TLS replaces Steam's channel
+// encryption, so the session is connected as soon as the socket opens.
+func (c *Client) connectWebSocket(ctx, setupCtx context.Context, url string) error {
+	return c.connectSession(ctx, setupCtx, true, func(ctx context.Context) (connection, error) {
+		return dialWebSocketContext(ctx, url)
+	})
 }
 
 // ConnectTo connects to an explicit CM, reporting failure on Events.
@@ -194,14 +202,24 @@ func (c *Client) ConnectToBindContext(ctx context.Context, addr *netutil.PortAdd
 	return c.connectToBind(ctx, setupCtx, addr, local)
 }
 
-// connectToBind releases the previous transport before installing a new session.
+// connectToBind opens a TCP session, which becomes connected after the
+// channel encryption handshake.
 func (c *Client) connectToBind(ctx, setupCtx context.Context, addr *netutil.PortAddr, local *net.TCPAddr) error {
+	return c.connectSession(ctx, setupCtx, false, func(ctx context.Context) (connection, error) {
+		return dialTCPContext(ctx, local, addr.ToTCPAddr())
+	})
+}
+
+// connectSession releases the previous transport before installing a new
+// session from dial. When connected is set, ConnectedEvent precedes every
+// packet from the new transport.
+func (c *Client) connectSession(ctx, setupCtx context.Context, connected bool, dial func(context.Context) (connection, error)) error {
 	// Wait for all old packet handlers before replacing their transport identity.
 	c.Disconnect()
 	if err := c.Wait(setupCtx); err != nil {
 		return err
 	}
-	conn, err := dialTCPContext(setupCtx, local, addr.ToTCPAddr())
+	conn, err := dial(setupCtx)
 	if err != nil {
 		return err
 	}
@@ -215,6 +233,9 @@ func (c *Client) connectToBind(ctx, setupCtx context.Context, addr *netutil.Port
 	c.session = session
 	c.mutex.Unlock()
 	context.AfterFunc(runCtx, func() { c.disconnectSession(session) })
+	if connected {
+		c.Emit(&ConnectedEvent{})
+	}
 	go c.readLoop(session)
 	go c.writeLoop(session)
 	return nil
