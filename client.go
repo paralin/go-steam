@@ -166,15 +166,7 @@ func (c *Client) ConnectContext(ctx context.Context) (*netutil.PortAddr, error) 
 	}
 	setupCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	var server *netutil.PortAddr
-	if !steamDirectoryCache.IsInitialized() {
-		_ = steamDirectoryCache.InitializeContext(setupCtx)
-	}
-	if steamDirectoryCache.IsInitialized() {
-		server = steamDirectoryCache.GetRandomCM()
-	} else {
-		server = GetRandomCM()
-	}
+	server := steamDirectoryCache.pick(setupCtx)
 	if err := c.connectToBind(ctx, setupCtx, server, nil); err != nil {
 		return server, err
 	}

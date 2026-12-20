@@ -85,6 +85,20 @@ func (sd *steamDirectory) InitializeContext(ctx context.Context) error {
 	return nil
 }
 
+// pick fetches the directory again and returns a random CM from the latest
+// successful discovery, or from the built-in CMServers when none has
+// succeeded. Steam retires CMs while a process runs, so each connection
+// attempt reads the current directory rather than one from process start; a
+// failed fetch keeps the previous snapshot. Each call costs one directory
+// request of a few KiB, bounded by ctx and fifteen seconds.
+func (sd *steamDirectory) pick(ctx context.Context) *netutil.PortAddr {
+	_ = sd.InitializeContext(ctx)
+	if sd.IsInitialized() {
+		return sd.GetRandomCM()
+	}
+	return GetRandomCM()
+}
+
 // GetRandomCM returns a parsed address from an initialized directory.
 func (sd *steamDirectory) GetRandomCM() *netutil.PortAddr {
 	sd.mtx.RLock()
