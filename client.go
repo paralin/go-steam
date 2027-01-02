@@ -472,6 +472,9 @@ func (c *Client) handleChannelEncryptResult(packet *Packet) {
 	c.Emit(&ConnectedEvent{})
 }
 
+// maxMultiUnzippedBytes caps decompressed EMSG_MULTI payloads at 16 MiB.
+const maxMultiUnzippedBytes = 16 << 20
+
 // handleMulti decodes and dispatches a batch of Steam messages.
 func (c *Client) handleMulti(packet *Packet) {
 	body := new(CMsgMulti)
@@ -480,6 +483,10 @@ func (c *Client) handleMulti(packet *Packet) {
 	payload := body.GetMessageBody()
 
 	if body.GetSizeUnzipped() > 0 {
+		if body.GetSizeUnzipped() > maxMultiUnzippedBytes {
+			c.Errorf("handleMulti: unzipped payload size %d exceeds %d byte limit", body.GetSizeUnzipped(), maxMultiUnzippedBytes)
+			return
+		}
 		r, err := gzip.NewReader(bytes.NewReader(payload))
 		if err != nil {
 			c.Errorf("handleMulti: Error while decompressing: %v", err)
@@ -487,9 +494,13 @@ func (c *Client) handleMulti(packet *Packet) {
 		}
 
 		defer r.Close()
-		payload, err = io.ReadAll(r)
+		payload, err = io.ReadAll(io.LimitReader(r, maxMultiUnzippedBytes+1))
 		if err != nil {
 			c.Errorf("handleMulti: Error while decompressing: %v", err)
+			return
+		}
+		if len(payload) > maxMultiUnzippedBytes {
+			c.Errorf("handleMulti: decompressed payload exceeds %d byte limit", maxMultiUnzippedBytes)
 			return
 		}
 	}
